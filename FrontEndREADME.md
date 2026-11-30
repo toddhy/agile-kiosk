@@ -340,7 +340,7 @@ All interactive elements are generously sized (minimum ~44px tap targets). `user
 
 ---
 
-## Things Worth Highlighting in a Review
+## Important Points
 
 - **No framework** — this is plain HTML, CSS, and vanilla JS. No React, Vue, or build step needed. The whole app runs directly in a browser from GitHub Pages.
 - **Content is separated from layout** — `content-store.js` holds all the data (job listings, program info, events). The HTML/CSS is just the shell; JS populates it at runtime.
