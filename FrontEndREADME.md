@@ -1,4 +1,4 @@
-### UHMC Ka Lama Business Department Kiosk — `index.html` + `styles.css`
+### UHMC Ka Lama Business Department Kiosk Front End — `index.html` + `styles.css` + `app.js`
 
 ---
 
@@ -276,7 +276,7 @@ Three modal dialogs sit at the end of `<body>`, hidden by default:
 - **Help** (`#modal-help`) — touch tips, QR code guidance, in-person contact info
 - **Virtual Keyboard** (`#modal-keyboard`) — on-screen keyboard for survey "other" text input
 
-Modals use `.kiosk-modal-backdrop` which is `opacity: 0; pointer-events: none` by default. JS adds `.visible` to reveal them.
+Modals use `.kiosk-modal-backdrop` which is `opacity: 0; pointer-events: none` by default. JS adds `.open` to reveal them.
 
 ---
 
@@ -337,6 +337,62 @@ Colors like `--uhmc-primary`, `--uh-gold`, `--surface-card` are defined once in 
 
 **4. Touch-friendly sizing:**
 All interactive elements are generously sized (minimum ~44px tap targets). `user-select: none` is applied globally so users can't accidentally highlight text.
+
+---
+
+## How `app.js` Works & Interacts with HTML and CSS
+
+`app.js` is the controller that brings the static HTML shell and CSS styles to life. Everything runs inside a single `DOMContentLoaded` listener so the script waits until all HTML elements exist before attaching events or injecting content.
+
+### 1. Startup & Centralized `state`
+At the top of `app.js`, a single `state` object tracks what the kiosk is currently doing:
+- `currentView` (starts as `'view-attract'`)
+- `activeFloor`, `selectedRoom`, `mapZoom` (Building Directory)
+- `selectedProgram` (Business Programs)
+- `selectedJobCategory`, `selectedJobIndex`, `jobPage` (Job Opportunities)
+- `activeEventFilter` (Events & News)
+- `surveyStep`, `surveySelectedOptions`, `surveyVotes` (Student Survey)
+- `idleSecondsRemaining` (`60`s countdown) & `isIdle`
+
+Right after defining `state` and default data, `app.js` calls each module's `init*()` function (`initClock`, `initNavigation`, `initIdleTimer`, `initAttractSlideshow`, `initDirectoryModule`, `initProgramsModule`, `initJobsModule`, `initEventsModule`, `initSurveyModule`, `initWebsiteModule`, `initModalsAndA11y`, `initPreviewControls`) and opens `'view-attract'`.
+
+### 2. Screen Switching (`switchView(viewId)`)
+Navigation happens entirely through CSS class toggling rather than loading new HTML pages:
+1. User taps the welcome screen (`#attract-touch-trigger`), a main menu tile (`.menu-tile` with a `data-view="..."` attribute), or footer buttons (`#btn-nav-mainmenu`, `#btn-nav-exit`).
+2. `switchView(viewId)` removes `.active` from every `.view-panel` in `index.html` and adds `.active` only to the matching `<section id="...">`. CSS (`styles.css`) hides all panels except `.view-panel.active`.
+3. In the same function, `app.js` updates the shared header and footer to match the current screen:
+   - Adds or removes `.at-attract` on `#kiosk-app` (controls whether the welcome screen is full-screen without header/footer chrome).
+   - Updates `#screen-heading` text (e.g., `"Main Menu"`, `"Building Directory"`, `"Job Opportunities"`).
+   - Shows or hides `#btn-nav-mainmenu` and `#footer-idle-hint` (`display: none` vs `block`/`flex`).
+   - Resets the scroll position (`target.scrollTop = 0`) and resets the idle timer.
+
+### 3. Idle Timer & Attract Slideshow
+- **Idle countdown (`initIdleTimer`):** Listens globally on `window` for `touchstart`, `click`, `mousemove`, and `keydown`. Any interaction calls `resetIdleTimer()` back to `60` seconds. A 1-second `setInterval` decrements `state.idleSecondsRemaining`, updates `#idle-secs-counter` in the footer, and calls `triggerAttractMode()` (`switchView('view-attract')`) when it reaches `0`.
+- **Slideshow (`initAttractSlideshow`):** Every `4500` ms, JS moves the `.active` class to the next `.flyer-slide` inside `#attract-slideshow` and the matching `.dot` inside `#slideshow-dots`. CSS handles the visual fade/transition between active slides.
+
+### 4. Dynamic DOM Injection & Content Rendering
+Each screen module combines **HTML placeholders** with **CSS-styled templates** generated in JS:
+- **Directory (`initDirectoryModule`):** Reads `state.activeFloor` and the search input (`#input-dir-search`), dynamically builds an interactive `<svg>` floor map inside `#svg-map-frame` (highlighting the selected room and walking path) and injects room cards into `#dir-list-container`. Floor pill clicks toggle `.active` on `.floor-pill-btn`.
+- **Programs (`initProgramsModule`):** Clicking `.prog-tab-btn` reads `data-prog`, swaps `.active` on the tabs, updates `#prog-title`, `#prog-tagline`, `#prog-description`, and advisor text, and injects `.degree-item` and `.career-chip` elements into `#prog-degrees-list` and `#prog-careers-list`.
+- **Jobs (`initJobsModule`):** Filters and paginates job postings, updates the top hero card (`#sel-job-title`, `#sel-job-pay`, etc.), and renders selectable rows into `#jobs-rows-container`.
+- **Events (`initEventsModule`):** Filters event items by `.event-time-btn` (`week`, `month`, `special`) and injects cards into `#events-cards-list`.
+- **Survey (`initSurveyModule`):** Updates `#survey-step-label`, `#survey-progress-fill` width, and `#survey-question-text` per step, renders option buttons into `#survey-options-grid`, and on completion removes `.hidden` from `#survey-results-modal` while setting `.bar-fill` widths (`style="width: ${pct}%;"`) for the vote chart.
+- **Website Portal (`initWebsiteModule`):** Clicking any `.web-dest-card` reads its `data-url` attribute and updates `#browser-url-display` in the simulated address bar.
+
+### 5. Modals, Accessibility & Display Controls
+Instead of inline styles for themes or popups, `app.js` toggles CSS classes that `styles.css` already knows how to style:
+- **Modals (`initModalsAndA11y`):** Clicking `#btn-nav-accessibility` or `#btn-nav-help` adds `.open` to `#modal-accessibility` or `#modal-help`. Any element with `data-close="<modal-id>"` removes `.open`. The virtual keyboard (`#modal-keyboard`) is built in JS (`buildVirtualKeyboard()`) and writes tapped keys into `#keyboard-input-display`.
+- **Accessibility toggles:** Buttons in the Accessibility modal toggle classes directly on `document.body`:
+  - `.high-contrast` (dark/high-contrast palette override)
+  - `.large-text` / `.xlarge-text` (scales typography and touch targets)
+  - `.ada-reach` (shifts interactive controls lower for wheelchair reach)
+- **Preview toolbar (`initPreviewControls`):** Clicking `#toggle-display-mode` swaps `.kiosk-frame-mode` and `.kiosk-full-mode` on `document.body`; `#btn-fullscreen-toggle` calls the browser Fullscreen API (`requestFullscreen()` / `exitFullscreen()`).
+
+### 6. How Data Flows Together
+```
+content-store.js (data) ──▶ app.js (reads state + events) ──▶ index.html (injects HTML / updates text)
+                                                         └──▶ styles.css (toggles .active, .open, .hidden, body classes)
+```
 
 ---
 
